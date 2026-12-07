@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ckb" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>هاوکار</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f5c63">
+<link rel="icon" href="icon-192.png">
+<meta name="claude:search" content="هاوکار is a Kurdish (Sorani) right-to-left notes app with four sections: laws, guidelines, documents and circulars. A person adds, searches, reads and deletes entries; laws are text, the other sections hold images or PDF files.">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#14272b;--mute:#5b7075;--main:#0f5c63;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1a1d;--card:#17272b;--ink:#e6efee;--mute:#9bb0b3;--main:#6cc3c4;--on:#08191b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1a1d;--card:#17272b;--ink:#e6efee;--mute:#9bb0b3;--main:#6cc3c4;--on:#08191b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 Vazirmatn,Tahoma,sans-serif}
+main{max-width:600px;margin:auto;padding:16px}
+h1{margin:0 0 8px;color:var(--main)}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+input,textarea,button{font:inherit;border-radius:10px;border:1px solid var(--main);padding:8px 12px;background:var(--card);color:var(--ink)}
+input,textarea{width:100%;margin-bottom:8px}
+button[aria-pressed=true],.go{background:var(--main);color:var(--on);font-weight:700}
+details{background:var(--card);border-radius:10px;padding:10px 14px;margin-top:8px;overflow-wrap:anywhere}
+summary{font-weight:700}
+img,canvas{display:block;max-width:100%;margin-bottom:8px}
+p{white-space:pre-wrap}
+.mute{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>هاوکار</h1>
+<nav id="nav"></nav>
+<input id="q" type="search" placeholder="گەڕان لەم بەشەدا">
+<details id="form"><summary>زیادکردنی بابەت</summary>
+<input id="t" placeholder="ناونیشان">
+<textarea id="b" rows="5" placeholder="دەق"></textarea>
+<input id="f" type="file" accept="image/*,application/pdf">
+<button class="go" id="save">پاشەکەوتکردن</button>
+<div id="msg" role="status"></div>
+</details>
+<div id="list"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const names=['یاساکان','ڕێنماییەکان','نووسراوەکان','گشتاندنەکان'];
+const $=id=>document.getElementById(id);
+let cur=0,items=[];
+try{items=JSON.parse(localStorage.getItem('hawkar'))||[]}catch(e){}
+function store(){try{localStorage.setItem('hawkar',JSON.stringify(items));return true}catch(e){return false}}
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+let files=[],db;
+function tx(mode,fn){return new Promise((ok,no)=>{const t=db.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})}
+async function load(){files=(await tx('readonly',s=>s.getAll())).reverse();draw()}
+try{const r=indexedDB.open('hawkar',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>{db=r.result;load()}}catch(e){}
+async function show(x,box){
+  try{
+    if(x.f.type!=='application/pdf'){const i=el('img','');i.alt=x.t;i.src=URL.createObjectURL(x.f);i.onerror=()=>{const r=new FileReader();i.onerror=null;r.onload=()=>i.src=r.result;r.readAsDataURL(x.f)};box.append(i);return}
+    const pdf=await pdfjsLib.getDocument({data:await x.f.arrayBuffer(),isEvalSupported:false}).promise;
+    for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n),v=page.getViewport({scale:1.8}),c=el('canvas','');c.width=v.width;c.height=v.height;box.append(c);await page.render({canvasContext:c.getContext('2d'),viewport:v}).promise}
+  }catch(e){box.append(el('p','فایلەکە ناکرێتەوە'))}
+}
+function draw(){
+  $('b').hidden=cur!==0;$('f').hidden=cur===0;
+  $('nav').replaceChildren(...names.map((n,i)=>{const b=el('button',n);b.setAttribute('aria-pressed',i===cur);b.onclick=()=>{cur=i;draw()};return b}));
+  const q=$('q').value.trim();
+  const found=[...files,...items].filter(x=>x.s===cur&&(x.t+' '+(x.b||'')).includes(q));
+  $('list').replaceChildren(...found.map(x=>{
+    const d=el('details',''),del=el('button','سڕینەوە');
+    let sure=false;
+    del.onclick=()=>{if(!sure){sure=true;del.textContent='دڵنیایت؟ دووبارە دایبگرە';return}if(x.f){tx('readwrite',s=>s.delete(x.id)).then(load)}else{items.splice(items.indexOf(x),1);store();draw()}};
+    const box=el('div','');
+    d.append(el('summary',x.t),box,del);
+    if(x.f){let done=false;d.ontoggle=()=>{if(d.open&&!done){done=true;show(x,box)}}}else box.append(el('p',x.b));
+    return d}));
+  if(!found.length){const p=el('p',q?'هیچ نەدۆزرایەوە':'هێشتا هیچ بابەتێک نییە. لە سەرەوە زیادی بکە.');p.className='mute';$('list').append(p)}
+}
+$('q').oninput=draw;
+$('save').onclick=async()=>{
+  const t=$('t').value.trim();
+  if(!t){$('msg').textContent='ناونیشانێک بنووسە';return}
+  if(cur!==0){
+    const f=$('f').files[0];
+    if(!f){$('msg').textContent='وێنە یان PDF هەڵبژێرە';return}
+    try{await tx('readwrite',s=>s.add({s:cur,t,f}));$('t').value='';$('f').value='';$('msg').textContent='پاشەکەوت کرا';await load()}catch(e){$('msg').textContent='پاشەکەوت نەکرا'}
+    return;
+  }
+  items.unshift({s:cur,t,b:$('b').value});
+  const ok=store();
+  $('msg').textContent=ok?'پاشەکەوت کرا':'پاشەکەوت نەکرا: وێبگەڕەکە ڕێگە نادات';
+  if(ok){$('t').value='';$('b').value=''}else items.shift();
+  draw();
+};
+draw();
+</script>
+<script>
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+</body>
+</html>
